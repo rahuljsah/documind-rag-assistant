@@ -98,11 +98,24 @@
     }
     .doc-list { list-style: none; padding: 0; margin: 0.5rem 0 1rem; }
     .doc-list li {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
       padding: 0.45rem 0.65rem;
       border: 1px solid var(--border);
       border-radius: 8px;
       margin-bottom: 0.4rem;
       font-size: 0.9rem;
+    }
+    .doc-remove {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.2rem 0.55rem;
+      font-size: 0.78rem;
+      cursor: pointer;
     }
     .meta { color: var(--muted); font-size: 0.82rem; }
   </style>
@@ -148,7 +161,19 @@
       list.innerHTML = '';
       for (const src of data.sources) {
         const li = document.createElement('li');
-        li.textContent = src;
+        const label = document.createElement('span');
+        label.textContent = src;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'doc-remove';
+        btn.setAttribute('aria-label', `Remove ${src}`);
+        btn.textContent = 'Remove';
+        btn.addEventListener('click', async () => {
+          await fetch(`/api/documents/${encodeURIComponent(src)}`, { method: 'DELETE' });
+          document.getElementById('ingest-status').textContent = `Removed ${src}.`;
+          refreshDocs();
+        });
+        li.append(label, btn);
         list.appendChild(li);
       }
     }
