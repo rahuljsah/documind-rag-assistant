@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>DocuMind — RAG Document Q&amp;A</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg-light: #f4f6fb;
+      --bg-dark: #0f1320;
+      --card-light: #ffffff;
+      --card-dark: #181e30;
+      --text-light: #131829;
+      --text-dark: #eef1fb;
+      --muted-light: #57607a;
+      --muted-dark: #9aa5c4;
+      --accent: #4f46e5;
+      --border-light: #dde2ef;
+      --border-dark: #2a3350;
+      --bg: var(--bg-light);
+      --card: var(--card-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --border: var(--border-light);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: var(--bg-dark);
+        --card: var(--card-dark);
+        --text: var(--text-dark);
+        --muted: var(--muted-dark);
+        --border: var(--border-dark);
+      }
+    }
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --card: light-dark(var(--card-light), var(--card-dark));
+        --text: light-dark(var(--text-light), var(--text-dark));
+        --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --border: light-dark(var(--border-light), var(--border-dark));
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header, main { max-width: 960px; margin: 0 auto; padding: 1.25rem; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .subtitle { margin: 0.2rem 0 0; color: var(--muted); font-size: 0.92rem; }
+    .grid { display: grid; gap: 1rem; grid-template-columns: 1.6fr 1fr; }
+    @media (max-width: 780px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.15rem;
+    }
+    label { display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 0.35rem; }
+    input, textarea {
+      width: 100%;
+      padding: 0.65rem 0.8rem;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      margin-bottom: 0.75rem;
+    }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: 0;
+      border-radius: 10px;
+      padding: 0.65rem 1rem;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:focus-visible, input:focus-visible, textarea:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .answer { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+    .citation {
+      margin-top: 0.6rem;
+      padding: 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 0.88rem;
+    }
+    .doc-list { list-style: none; padding: 0; margin: 0.5rem 0 1rem; }
+    .doc-list li {
+      padding: 0.45rem 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 0.4rem;
+      font-size: 0.9rem;
+    }
+    .meta { color: var(--muted); font-size: 0.82rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>DocuMind RAG Assistant</h1>
+      <p class="subtitle">Offline-first hybrid BM25 + TF-IDF cosine retrieval with grounded citations</p>
+    </div>
+    <a href="/docs" style="color: var(--accent); font-weight: 600;">OpenAPI Docs →</a>
+  </header>
+  <main class="grid">
+    <section class="card" aria-labelledby="ask-heading">
+      <h2 id="ask-heading" style="margin-top:0">Ask your knowledge base</h2>
+      <form id="query-form">
+        <label for="question">Question</label>
+        <input id="question" type="text" required placeholder="How does DocuMind score chunks during retrieval?">
+        <button type="submit">Search &amp; Synthesize</button>
+      </form>
+      <div id="result" class="answer" aria-live="polite">
+        <p class="meta">Ask a question above to inspect the synthesized answer and ranked citations.</p>
+      </div>
+    </section>
+    <aside class="card" aria-labelledby="docs-heading">
+      <h2 id="docs-heading" style="margin-top:0">Indexed Documents</h2>
+      <ul id="doc-list" class="doc-list"></ul>
+      <form id="ingest-form">
+        <label for="doc-source">Document Name</label>
+        <input id="doc-source" type="text" required placeholder="notes.md">
+        <label for="doc-content">Text Content</label>
+        <textarea id="doc-content" rows="4" required placeholder="Paste notes or markdown content..."></textarea>
+        <button type="submit">Index Document</button>
+      </form>
+      <p id="ingest-status" class="meta" aria-live="polite"></p>
+    </aside>
+  </main>
+  <script>
+    async function refreshDocs() {
+      const res = await fetch('/api/documents');
+      const data = await res.json();
+      const list = document.getElementById('doc-list');
+      list.innerHTML = '';
+      for (const src of data.sources) {
+        const li = document.createElement('li');
+        li.textContent = src;
+        list.appendChild(li);
+      }
+    }
+
+    document.getElementById('query-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const question = document.getElementById('question').value.trim();
+      const out = document.getElementById('result');
+      const res = await fetch('/api/query', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question, top_k: 3 }),
+      });
+      const data = await res.json();
+      out.innerHTML = '';
+      const heading = document.createElement('h3');
+      heading.textContent = 'Synthesized Answer';
+      const p = document.createElement('p');
+      p.textContent = data.answer;
+      out.append(heading, p);
+      for (const c of data.citations) {
+        const box = document.createElement('div');
+        box.className = 'citation';
+        const title = document.createElement('strong');
+        title.textContent = `${c.source} (score ${c.score.toFixed(2)})`;
+        const excerpt = document.createElement('p');
+        excerpt.className = 'meta';
+        excerpt.textContent = c.excerpt;
+        box.append(title, excerpt);
+        out.appendChild(box);
+      }
+    });
+
+    document.getElementById('ingest-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const source = document.getElementById('doc-source').value.trim();
+      const content = document.getElementById('doc-content').value.trim();
+      const status = document.getElementById('ingest-status');
+      const res = await fetch('/api/ingest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source, content }),
+      });
+      const data = await res.json();
+      status.textContent = res.ok
+        ? `Indexed ${data.source} (${data.chunks_added} chunk(s)).`
+        : data.detail || 'Failed to index document.';
+      if (res.ok) {
+        e.target.reset();
+        refreshDocs();
+      }
+    });
+
+    refreshDocs();
+  </script>
+</body>
+</html>
